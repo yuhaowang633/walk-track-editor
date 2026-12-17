@@ -1,0 +1,719 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>步行轨迹工坊 · Walk Track Studio</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"/>
+<script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="walkgen.js"></script>
+<style>
+  :root{
+    --green:#1b7f4b; --green-dark:#14653b; --green-soft:#e8f5ee;
+    --red:#c62828; --blue:#1565c0; --orange:#e65100;
+    --ink:#1f2933; --muted:#6b7280; --line:#e5e7eb; --bg:#ffffff;
+  }
+  html,body,#map{height:100%;margin:0;font-family:system-ui,-apple-system,"Microsoft YaHei",sans-serif}
+  #map{background:#eef2f5}
+  #panel{
+    position:absolute;top:12px;right:12px;z-index:999;background:var(--bg);border-radius:12px;
+    box-shadow:0 4px 24px rgba(0,0,0,.22);padding:14px 14px 12px;width:360px;
+    max-height:calc(100vh - 24px);overflow:auto;box-sizing:border-box;color:var(--ink);
+  }
+  #panel h3{margin:0 0 2px;font-size:17px;letter-spacing:.2px}
+  #panel .sub{font-size:11px;color:#8a94a6;margin-bottom:8px}
+  #panel p{font-size:12px;color:var(--muted);margin:6px 0;line-height:1.6}
+  .sec{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+  .sec-title{font-size:12px;font-weight:600;color:#374151;margin-bottom:6px;display:flex;align-items:center;gap:6px}
+  .sec-title::before{content:"";width:3px;height:12px;background:var(--green);border-radius:2px}
+  button,.file-btn{
+    padding:6px 10px;margin:2px 1px;border:1px solid var(--green);background:var(--green-soft);
+    color:var(--green-dark);border-radius:7px;cursor:pointer;font-size:13px;line-height:1.3;
+    font-family:inherit;
+  }
+  button:hover,.file-btn:hover{filter:brightness(.97)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  button.primary{background:var(--green);color:#fff;border-color:var(--green)}
+  button.warn{border-color:var(--red);background:#ffebee;color:var(--red)}
+  button.ghost{border-color:#cbd5e1;background:#f8fafc;color:#334155}
+  textarea{
+    width:100%;height:64px;font-size:11px;font-family:Consolas,ui-monospace,monospace;
+    box-sizing:border-box;margin-top:6px;border:1px solid var(--line);border-radius:7px;padding:6px;
+    color:#334155;background:#fafafa;resize:vertical;
+  }
+  input[type=text],input[type=number],input[type=datetime-local]{
+    padding:5px 7px;border:1px solid #cbd5e1;border-radius:6px;font-size:12px;
+    box-sizing:border-box;font-family:inherit;color:var(--ink);background:#fff;width:100%;
+  }
+  input[type=checkbox]{accent-color:var(--green)}
+  label{font-size:12px;color:#475569}
+  #searchRow{display:flex;gap:4px;margin-bottom:4px}
+  #searchRow input{flex:1;padding:6px 8px;border:1px solid #cbd5e1;border-radius:7px;font-size:13px}
+  #searchResults{border:1px solid var(--line);border-radius:7px;margin-bottom:6px;max-height:180px;overflow:auto;background:#fafafa}
+  .sr-item{padding:7px 10px;font-size:12px;cursor:pointer;border-bottom:1px solid #eee;line-height:1.4}
+  .sr-item:hover{background:var(--green-soft)}
+  .sr-item .sr-sub{color:#999;font-size:11px}
+  .wp-dot{background:#1b5e20;border:2px solid #fff;border-radius:50%;width:12px;height:12px;
+          box-shadow:0 1px 4px rgba(0,0,0,.5)}
+  .wp-dot.has-stop{background:var(--orange)}
+  #stopList{max-height:130px;overflow:auto;border:1px solid var(--line);border-radius:7px;background:#fafafa;padding:2px 6px}
+  .stop-row{display:flex;align-items:center;gap:6px;padding:3px 0;font-size:11px;border-bottom:1px dashed #e5e7eb}
+  .stop-row:last-child{border-bottom:none}
+  .stop-row .num{font-weight:600;color:var(--green-dark);min-width:20px}
+  .stop-row .coords{flex:1;color:#64748b;font-family:ui-monospace,monospace;font-size:10px;
+                    white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .stop-row input{width:58px!important;padding:3px 5px!important;text-align:right}
+  .stop-row .unit{color:#94a3b8}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px}
+  .field{display:flex;flex-direction:column;gap:2px}
+  .field.wide{grid-column:1 / -1}
+  .hint{font-size:10px;color:#94a3b8}
+  details{margin-top:6px}
+  summary{font-size:12px;color:#475569;cursor:pointer;user-select:none;padding:2px 0}
+  #status{font-size:12px;color:var(--blue);margin-top:8px;line-height:1.5;min-height:18px}
+  #genStats{font-size:12px;color:#334155;background:#f1f8f4;border:1px solid #cfe8d8;
+            border-radius:7px;padding:7px 9px;margin-top:8px;line-height:1.65;display:none}
+  #genStats b{color:var(--green-dark)}
+  .hidden{display:none!important}
+  @media (max-width:640px){
+    #panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:50vh}
+  }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="panel">
+  <h3>步行轨迹工坊</h3>
+  <div class="sub">Walk Track Studio · 地图画路线 → 生成真实步行 GPX</div>
+  <p>① 点地图选路径点，可拖动绿点微调　② 生成平滑轨迹（或吸附路网）　③ 需要停留的点填停留秒数　④ 一键生成并下载 GPX</p>
+
+  <div id="searchRow">
+    <input id="searchInput" type="text" placeholder="搜索地点，如：华南农业大学操场"
+           onkeydown="if(event.key==='Enter')searchPlaces()"/>
+    <button onclick="searchPlaces()">搜索</button>
+  </div>
+  <div id="searchResults" style="display:none"></div>
+
+  <div>
+    <button onclick="undo()">撤销点</button>
+    <button onclick="clearAll()" class="warn">清空</button>
+    <button class="primary" onclick="buildSmooth()">生成平滑轨迹</button>
+    <button onclick="buildSnapped()">吸附道路</button>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">路径点与停留</div>
+    <div id="stopList"><div class="hint" style="padding:6px 2px">还没有路径点。点击地图或搜索地点开始。</div></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">生成步行 GPX</div>
+    <div class="grid2">
+      <div class="field wide">
+        <label for="paramName">轨迹名称</label>
+        <input id="paramName" type="text" value="campus-walk"/>
+      </div>
+      <div class="field">
+        <label for="paramSpeed">平均速度 (m/s)</label>
+        <input id="paramSpeed" type="number" value="1.35" min="0.3" max="3" step="0.05"/>
+      </div>
+      <div class="field">
+        <label for="paramNoise">GPS 噪声 σ (m)</label>
+        <input id="paramNoise" type="number" value="1.5" min="0" max="10" step="0.1"/>
+      </div>
+      <div class="field">
+        <label for="paramStart">出发时间（本地时间）</label>
+        <input id="paramStart" type="datetime-local"/>
+      </div>
+      <div class="field">
+        <label for="paramSeed">随机种子（留空=随机）</label>
+        <input id="paramSeed" type="number" placeholder="随机" min="0" step="1"/>
+      </div>
+      <details class="wide">
+        <summary>高级参数</summary>
+        <div class="grid2" style="margin-top:6px">
+          <div class="field">
+            <label for="paramSpeedVar">速度波动 (m/s/√s)</label>
+            <input id="paramSpeedVar" type="number" value="0.16" min="0" max="1" step="0.01"/>
+          </div>
+          <div class="field">
+            <label for="paramWander">横向游走 σ (m)</label>
+            <input id="paramWander" type="number" value="0.35" min="0" max="3" step="0.05"/>
+          </div>
+          <div class="field">
+            <label for="paramMinSpeed">最低速度 (m/s)</label>
+            <input id="paramMinSpeed" type="number" value="0.45" min="0.05" max="2" step="0.05"/>
+          </div>
+          <div class="field">
+            <label for="paramMaxSpeed">最高速度 (m/s)</label>
+            <input id="paramMaxSpeed" type="number" value="2.2" min="0.5" max="5" step="0.05"/>
+          </div>
+          <div class="field">
+            <label for="paramFixRate">采样率 (Hz)</label>
+            <input id="paramFixRate" type="number" value="1" min="0.2" max="5" step="0.1"/>
+          </div>
+          <div class="field">
+            <label for="paramElev">基准海拔 (m)</label>
+            <input id="paramElev" type="number" value="50" step="1"/>
+          </div>
+          <div class="field">
+            <label for="paramElevVar">海拔起伏 (m)</label>
+            <input id="paramElevVar" type="number" value="3" min="0" max="100" step="0.5"/>
+          </div>
+          <div class="field" style="justify-content:flex-end">
+            <label style="display:flex;align-items:center;gap:6px;padding-bottom:5px">
+              <input id="paramExt" type="checkbox" checked/> 输出速度/航向/精度扩展
+            </label>
+          </div>
+        </div>
+      </details>
+    </div>
+    <div style="margin-top:8px">
+      <button class="primary" onclick="generateGpx()">生成步行 GPX</button>
+      <button id="btnDownloadGpx" onclick="downloadGpx()" disabled>下载 .gpx</button>
+      <button id="btnDownloadMeta" onclick="downloadMeta()" disabled>下载 meta.json</button>
+      <button id="btnCopyGpx" onclick="copyGpx()" disabled>复制 GPX</button>
+    </div>
+    <div id="genStats"></div>
+  </div>
+
+  <div class="sec">
+    <div class="sec-title">路线 JSON（供其他工具使用）</div>
+    <div>
+      <button onclick="copyJson()">复制轨迹 JSON</button>
+      <button onclick="downloadJson()">下载 .json</button>
+      <label class="file-btn" for="importFile">导入 JSON</label>
+      <input id="importFile" type="file" accept=".json,application/json" class="hidden" onchange="importJson(event)"/>
+    </div>
+    <textarea id="out" readonly placeholder="导出的路线格式: [[lon,lat],...] 或 [[lon,lat,stop_s],...] (WGS-84)"></textarea>
+  </div>
+
+  <div id="status">就绪。地图为高德瓦片（GCJ-02），导出时内部自动换算为 WGS-84。</div>
+</div>
+
+<script>
+const PI = Math.PI, AXIS = 6378245.0, EE = 0.00669342162296594323;
+function outOfChina(lon, lat){ return !(lon > 73.66 && lon < 135.05 && lat > 3.86 && lat < 53.55); }
+function transformLat(x, y){
+  let r = -100 + 2*x + 3*y + 0.2*y*y + 0.1*x*y + 0.2*Math.sqrt(Math.abs(x));
+  r += (20*Math.sin(6*x*PI) + 20*Math.sin(2*x*PI)) * 2/3;
+  r += (20*Math.sin(y*PI) + 40*Math.sin(y/3*PI)) * 2/3;
+  r += (160*Math.sin(y/12*PI) + 320*Math.sin(y*PI/30)) * 2/3;
+  return r;
+}
+function transformLon(x, y){
+  let r = 300 + x + 2*y + 0.1*x*x + 0.1*x*y + 0.1*Math.sqrt(Math.abs(x));
+  r += (20*Math.sin(6*x*PI) + 20*Math.sin(2*x*PI)) * 2/3;
+  r += (20*Math.sin(x*PI) + 40*Math.sin(x/3*PI)) * 2/3;
+  r += (150*Math.sin(x/12*PI) + 300*Math.sin(x/30*PI)) * 2/3;
+  return r;
+}
+function wgs84ToGcj02(lon, lat){
+  if (outOfChina(lon, lat)) return [lon, lat];
+  let dLat = transformLat(lon - 105, lat - 35);
+  let dLon = transformLon(lon - 105, lat - 35);
+  const radLat = lat / 180 * PI;
+  let magic = Math.sin(radLat); magic = 1 - EE * magic * magic;
+  const sqrtMagic = Math.sqrt(magic);
+  dLat = (dLat * 180) / ((AXIS * (1 - EE)) / (magic * sqrtMagic) * PI);
+  dLon = (dLon * 180) / (AXIS / sqrtMagic * Math.cos(radLat) * PI);
+  return [lon + dLon, lat + dLat];
+}
+// Iterative inverse; sub-centimeter round-trip error (the naive 2*g-w form is off by ~2 m).
+function gcj02ToWgs84(lon, lat){
+  let wlon = lon, wlat = lat;
+  for (let i = 0; i < 6; i++){
+    const g = wgs84ToGcj02(wlon, wlat);
+    wlon += lon - g[0];
+    wlat += lat - g[1];
+  }
+  return [wlon, wlat];
+}
+
+const map = L.map('map', { maxZoom: 22 }).setView([31.2304, 121.4737], 13);
+const tileOpts = { maxNativeZoom: 18, maxZoom: 22, attribution: '高德地图' };
+const roadLayer = L.tileLayer('https://webrd0{s}.is.autonavi.com/appmaptile?lang=zh_cn&size=1&scale=1&style=8&x={x}&y={y}&z={z}',
+  Object.assign({ subdomains: ['1','2','3','4'] }, tileOpts));
+const satLayer = L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
+  Object.assign({ subdomains: ['1','2','3','4'] }, tileOpts));
+// 卫星+标注 = 卫星底图 + 透明标注层叠加
+const hybridGroup = L.layerGroup([
+  L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=6&x={x}&y={y}&z={z}',
+    Object.assign({ subdomains: ['1','2','3','4'] }, tileOpts)),
+  L.tileLayer('https://webst0{s}.is.autonavi.com/appmaptile?style=8&x={x}&y={y}&z={z}',
+    Object.assign({ subdomains: ['1','2','3','4'] }, tileOpts)),
+]);
+roadLayer.addTo(map);
+L.control.layers(
+  { '标准地图': roadLayer, '卫星图': satLayer, '卫星+标注': hybridGroup },
+  null, { position: 'topleft' }
+).addTo(map);
+
+let waypoints = [];   // { lon, lat, stop_s } in WGS-84
+let markers = [];
+let routeLine = null;
+let generatedLine = null;
+let currentPts = null;   // smoothed/snapped route, WGS-84 [lon, lat]
+let lastGpx = null;
+let lastMeta = null;
+
+function status(t){ document.getElementById('status').textContent = t; }
+
+function drawMarkers(){
+  markers.forEach(m => map.removeLayer(m));
+  markers = waypoints.map((w, i) => {
+    const g = wgs84ToGcj02(w.lon, w.lat);
+    const hasStop = w.stop_s > 0;
+    const m = L.marker([g[1], g[0]], {
+      draggable: true,
+      icon: L.divIcon({ className: 'wp-dot' + (hasStop ? ' has-stop' : ''), iconSize: [12,12] })
+    }).addTo(map).bindTooltip(String(i + 1) + (hasStop ? ' 停' + w.stop_s + 's' : ''),
+      { permanent: true, direction: 'right' });
+    m.on('dragend', function(e){
+      const ll = e.target.getLatLng();
+      const wgs = gcj02ToWgs84(ll.lng, ll.lat);
+      waypoints[i].lon = wgs[0];
+      waypoints[i].lat = wgs[1];
+      renderStops();
+      buildSmooth(true);
+    });
+    return m;
+  });
+}
+
+function renderStops(){
+  const box = document.getElementById('stopList');
+  if (!waypoints.length){
+    box.innerHTML = '<div class="hint" style="padding:6px 2px">还没有路径点。点击地图或搜索地点开始。</div>';
+    return;
+  }
+  box.innerHTML = '';
+  waypoints.forEach((w, i) => {
+    const row = document.createElement('div');
+    row.className = 'stop-row';
+    row.innerHTML = '<span class="num">#' + (i + 1) + '</span>' +
+      '<span class="coords">' + w.lat.toFixed(5) + ', ' + w.lon.toFixed(5) + '</span>' +
+      '<input type="number" min="0" max="3600" step="1" value="' + (w.stop_s || 0) + '" title="到达该点后停留的秒数"/>' +
+      '<span class="unit">秒</span>';
+    const inp = row.querySelector('input');
+    inp.addEventListener('change', function(){
+      let v = parseFloat(inp.value);
+      if (!isFinite(v) || v < 0) v = 0;
+      v = Math.min(v, 3600);
+      inp.value = v;
+      waypoints[i].stop_s = v;
+      const mk = markers[i];
+      if (mk){
+        const hasStop = v > 0;
+        const el = mk.getElement();
+        if (el) el.classList.toggle('has-stop', hasStop);
+        mk.getTooltip().setContent(String(i + 1) + (hasStop ? ' 停' + v + 's' : ''));
+      }
+      updateOut();
+      invalidateGpx();
+    });
+    box.appendChild(row);
+  });
+}
+
+function drawRoute(pts, color){
+  if (routeLine) map.removeLayer(routeLine);
+  const disp = pts.map(w => { const g = wgs84ToGcj02(w[0], w[1]); return [g[1], g[0]]; });
+  routeLine = L.polyline(disp, {color: color || '#d32f2f', weight: 5, opacity: .85}).addTo(map);
+}
+
+function pathLenM(pts){
+  let total = 0;
+  for (let i = 1; i < pts.length; i++){
+    const dlat = (pts[i][1] - pts[i-1][1]) * 111320;
+    const dlon = (pts[i][0] - pts[i-1][0]) * 111320 * Math.cos(pts[i][1] * PI / 180);
+    total += Math.hypot(dlat, dlon);
+  }
+  return total;
+}
+
+function chaikin(pts, iter){
+  let out = pts;
+  for (let k = 0; k < iter; k++){
+    if (out.length < 3) break;
+    const next = [out[0]];
+    for (let i = 0; i < out.length - 1; i++){
+      const p = out[i], q = out[i + 1];
+      next.push([p[0]*0.75 + q[0]*0.25, p[1]*0.75 + q[1]*0.25]);
+      next.push([p[0]*0.25 + q[0]*0.75, p[1]*0.25 + q[1]*0.75]);
+    }
+    next.push(out[out.length - 1]);
+    out = next;
+  }
+  return out;
+}
+
+function resample(pts, stepM){
+  if (pts.length < 2) return pts.slice();
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++){
+    const a = pts[i-1], b = pts[i];
+    const dlat = (b[1] - a[1]) * 111320;
+    const dlon = (b[0] - a[0]) * 111320 * Math.cos(a[1] * PI / 180);
+    const d = Math.hypot(dlat, dlon);
+    const n = Math.max(1, Math.round(d / stepM));
+    for (let k = 1; k <= n; k++){
+      const t = k / n;
+      out.push([a[0] + (b[0]-a[0])*t, a[1] + (b[1]-a[1])*t]);
+    }
+  }
+  return out;
+}
+
+function invalidateGpx(){
+  lastGpx = null;
+  lastMeta = null;
+  if (generatedLine){ map.removeLayer(generatedLine); generatedLine = null; }
+  document.getElementById('btnDownloadGpx').disabled = true;
+  document.getElementById('btnDownloadMeta').disabled = true;
+  document.getElementById('btnCopyGpx').disabled = true;
+  const stats = document.getElementById('genStats');
+  stats.style.display = 'none';
+  stats.innerHTML = '';
+}
+
+function attachStopsToRoute(points){
+  const out = points.map(p => [p[0], p[1]]);
+  waypoints.forEach(w => {
+    if (!(w.stop_s > 0)) return;
+    let best = 0, bestD = Infinity;
+    const cos = Math.cos(w.lat * PI / 180);
+    for (let i = 0; i < out.length; i++){
+      const dx = (out[i][0] - w.lon) * 111320 * cos;
+      const dy = (out[i][1] - w.lat) * 111320;
+      const d = dx*dx + dy*dy;
+      if (d < bestD){ bestD = d; best = i; }
+    }
+    out[best] = [out[best][0], out[best][1], w.stop_s];
+  });
+  return out;
+}
+
+function updateOut(){
+  const t = document.getElementById('out');
+  if (!currentPts || currentPts.length < 2){ t.value = ''; return; }
+  const pts = currentPts.map(p => [ +p[0].toFixed(6), +p[1].toFixed(6) ]);
+  const withStops = attachStopsToRoute(pts);
+  t.value = JSON.stringify(withStops);
+}
+
+function buildSmooth(silent){
+  if (waypoints.length < 2){ if (!silent) status('至少需要 2 个路径点'); return; }
+  const raw = waypoints.map(w => [w.lon, w.lat]);
+  const smooth = chaikin(raw, 3);
+  currentPts = resample(smooth, 5);
+  drawRoute(currentPts, '#d32f2f');
+  updateOut();
+  invalidateGpx();
+  const km = (pathLenM(currentPts) / 1000).toFixed(2);
+  status('平滑轨迹：' + km + ' 公里（' + currentPts.length + ' 个点，绿点可拖动微调）');
+}
+
+async function buildSnapped(){
+  if (waypoints.length < 2){ status('至少需要 2 个路径点'); return; }
+  status('正在请求路网规划（OSRM）…');
+  const coords = waypoints.map(w => w.lon.toFixed(6) + ',' + w.lat.toFixed(6)).join(';');
+  try {
+    const resp = await fetch('https://router.project-osrm.org/route/v1/foot/' + coords + '?overview=full&geometries=geojson');
+    const data = await resp.json();
+    if (!data.routes || !data.routes.length){ status('规划失败'); return; }
+    currentPts = data.routes[0].geometry.coordinates.map(c => [c[0], c[1]]);
+    drawRoute(currentPts, '#1565c0');
+    updateOut();
+    invalidateGpx();
+    const km = (data.routes[0].distance / 1000).toFixed(2);
+    status('已吸附道路：' + km + ' 公里（蓝色线）');
+  } catch (err){ status('请求出错：' + err); }
+}
+
+map.on('click', function(e){
+  const w = gcj02ToWgs84(e.latlng.lng, e.latlng.lat);
+  waypoints.push({ lon: w[0], lat: w[1], stop_s: 0 });
+  drawMarkers();
+  renderStops();
+  if (waypoints.length >= 2) buildSmooth(true);
+  status('已选 ' + waypoints.length + ' 个路径点');
+});
+
+async function searchPlaces(){
+  const q = document.getElementById('searchInput').value.trim();
+  if (!q){ status('请输入地点名'); return; }
+  const box = document.getElementById('searchResults');
+  box.style.display = 'block';
+  box.innerHTML = '<div class="sr-item">搜索中…</div>';
+  status('正在搜索：' + q);
+  try {
+    // Photon（OSM 数据，免 key），返回 WGS-84 坐标
+    const url = 'https://photon.komoot.io/api/?q=' + encodeURIComponent(q) + '&limit=6';
+    const resp = await fetch(url);
+    if (!resp.ok) throw new Error('HTTP ' + resp.status);
+    const data = await resp.json();
+    const feats = data.features || [];
+    if (!feats.length){
+      box.innerHTML = '<div class="sr-item">没有找到结果</div>';
+      status('搜索无结果');
+      return;
+    }
+    box.innerHTML = '';
+    feats.forEach(function(f){
+      const p = f.properties || {};
+      const c = f.geometry && f.geometry.coordinates;
+      if (!c) return;
+      const name = p.name || (p.street || '') || '(未命名)';
+      const sub = [p.city, p.district, p.state, p.country].filter(Boolean).join(' · ');
+      const div = document.createElement('div');
+      div.className = 'sr-item';
+      div.innerHTML = '<b>' + escapeHtml(name) + '</b><div class="sr-sub">' + escapeHtml(sub) + '</div>';
+      div.onclick = function(){
+        const g = wgs84ToGcj02(c[0], c[1]);
+        map.setView([g[1], g[0]], Math.max(map.getZoom(), 16));
+        waypoints.push({ lon: c[0], lat: c[1], stop_s: 0 });
+        drawMarkers();
+        renderStops();
+        if (waypoints.length >= 2) buildSmooth(true);
+        box.style.display = 'none';
+        status('已添加路径点：' + name + '（' + waypoints.length + ' 个点）');
+      };
+      box.appendChild(div);
+    });
+    status('找到 ' + feats.length + ' 个结果，点击定位并添加为路径点');
+  } catch (err){
+    box.innerHTML = '<div class="sr-item">搜索失败：' + escapeHtml(String(err)) + '</div>';
+    status('搜索服务不可用（Photon 需联网）');
+  }
+}
+
+function escapeHtml(s){
+  return String(s).replace(/[&<>"']/g, function(ch){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch];
+  });
+}
+
+function undo(){
+  waypoints.pop();
+  drawMarkers();
+  renderStops();
+  if (waypoints.length >= 2) buildSmooth(true);
+  else {
+    currentPts = null;
+    if (routeLine){ map.removeLayer(routeLine); routeLine = null; }
+    updateOut();
+    invalidateGpx();
+  }
+  status('已选 ' + waypoints.length + ' 个路径点');
+}
+
+function clearAll(){
+  waypoints = [];
+  drawMarkers();
+  renderStops();
+  if (routeLine){ map.removeLayer(routeLine); routeLine = null; }
+  currentPts = null;
+  document.getElementById('out').value = '';
+  invalidateGpx();
+  status('已清空');
+}
+
+function copyJson(){
+  const t = document.getElementById('out');
+  if (!t.value){ status('先生成轨迹'); return; }
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e){}
+  if (!ok && navigator.clipboard) navigator.clipboard.writeText(t.value).catch(function(){});
+  status('已复制到剪贴板');
+}
+
+function downloadJson(){
+  const t = document.getElementById('out');
+  if (!t.value){ status('先生成轨迹'); return; }
+  const blob = new Blob([t.value], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'route_' + new Date().toISOString().slice(0,19).replace(/[:T]/g, '-') + '.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  status('已下载 JSON 文件');
+}
+
+function importJson(ev){
+  const file = ev.target.files && ev.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(){
+    try {
+      let data = JSON.parse(reader.result);
+      if (data && !Array.isArray(data)) data = data.points || data.route || data.coordinates;
+      if (!Array.isArray(data) || data.length < 2) throw new Error('需要至少 2 个点');
+      const wps = data.map(function(item){
+        if (Array.isArray(item)) return { lon: Number(item[0]), lat: Number(item[1]), stop_s: Number(item[2]) || 0 };
+        return { lon: Number(item.lon), lat: Number(item.lat), stop_s: Number(item.stop_s) || 0 };
+      });
+      wps.forEach(function(w){
+        if (!isFinite(w.lon) || !isFinite(w.lat) || w.lat < -90 || w.lat > 90 || w.lon < -180 || w.lon > 180)
+          throw new Error('坐标超出范围');
+      });
+      waypoints = wps;
+      drawMarkers();
+      renderStops();
+      buildSmooth(true);
+      const disp = waypoints.map(function(w){ const g = wgs84ToGcj02(w.lon, w.lat); return [g[1], g[0]]; });
+      map.fitBounds(L.latLngBounds(disp), { padding: [40, 40] });
+      status('已导入 ' + waypoints.length + ' 个路径点');
+    } catch (err){
+      status('导入失败：' + err.message);
+    }
+    ev.target.value = '';
+  };
+  reader.readAsText(file);
+}
+
+function getNum(id, fallback){
+  const el = document.getElementById(id);
+  const v = parseFloat(el.value);
+  return isFinite(v) ? v : fallback;
+}
+
+function defaultLocalStart(){
+  const d = new Date();
+  d.setSeconds(0, 0);
+  const pad = n => String(n).padStart(2, '0');
+  return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+    'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+}
+document.getElementById('paramStart').value = defaultLocalStart();
+
+function generateGpx(){
+  if (!currentPts || currentPts.length < 2){
+    status('请先在地图上选至少 2 个路径点并生成平滑轨迹');
+    return;
+  }
+  if (!window.WalkGen){ status('walkgen.js 未加载'); return; }
+  const name = document.getElementById('paramName').value.trim() || 'campus-walk';
+  const speed = getNum('paramSpeed', 1.35);
+  const noise = getNum('paramNoise', 1.5);
+  const speedVar = getNum('paramSpeedVar', 0.16);
+  const wander = getNum('paramWander', 0.35);
+  const minSpeed = getNum('paramMinSpeed', 0.45);
+  const maxSpeed = getNum('paramMaxSpeed', 2.2);
+  const fixRate = getNum('paramFixRate', 1.0);
+  const elevation = getNum('paramElev', 50);
+  const elevVar = getNum('paramElevVar', 3.0);
+  const extensions = document.getElementById('paramExt').checked;
+  if (!(speed >= 0.3 && speed <= 3)){ status('平均速度需在 0.3–3 m/s 之间'); return; }
+  if (!(noise >= 0 && noise <= 10)){ status('GPS 噪声需在 0–10 m 之间'); return; }
+  if (!(maxSpeed > minSpeed)){ status('最高速度必须大于最低速度'); return; }
+  if (!(fixRate >= 0.2 && fixRate <= 5)){ status('采样率需在 0.2–5 Hz 之间'); return; }
+
+  const seedVal = document.getElementById('paramSeed').value.trim();
+  const seed = seedVal === '' ? null : (parseInt(seedVal, 10) >>> 0);
+  const startVal = document.getElementById('paramStart').value;
+  const startTime = startVal ? new Date(startVal) : new Date();
+
+  const stops = window.WalkGen.stopsAlongPath(currentPts,
+    waypoints.map(w => ({ lon: w.lon, lat: w.lat, stop_s: w.stop_s })));
+
+  let result;
+  try {
+    result = window.WalkGen.generate({
+      path: currentPts,
+      stops: stops,
+      name: name,
+      speed: speed,
+      noise: noise,
+      speedVar: speedVar,
+      lateralWander: wander,
+      minSpeed: minSpeed,
+      maxSpeed: maxSpeed,
+      fixRate: fixRate,
+      elevation: elevation,
+      elevVar: elevVar,
+      extensions: extensions,
+      seed: seed,
+      startTime: startTime
+    });
+  } catch (err){
+    status('生成失败：' + err.message);
+    return;
+  }
+
+  lastGpx = result.gpx;
+  lastMeta = result.meta;
+  document.getElementById('paramSeed').value = result.meta.seed;
+  document.getElementById('btnDownloadGpx').disabled = false;
+  document.getElementById('btnDownloadMeta').disabled = false;
+  document.getElementById('btnCopyGpx').disabled = false;
+
+  // Preview the actual noisy GPS track (orange dashed) on top of the clean route.
+  if (generatedLine) map.removeLayer(generatedLine);
+  const disp = result.points.map(p => { const g = wgs84ToGcj02(p.lon, p.lat); return [g[1], g[0]]; });
+  generatedLine = L.polyline(disp, { color: '#e65100', weight: 3, opacity: .85, dashArray: '6 4' }).addTo(map);
+  if (generatedLine.bringToFront) generatedLine.bringToFront();
+
+  const m = result.meta;
+  const dist = m.distance_m >= 1000 ? (m.distance_m / 1000).toFixed(2) + ' km' : m.distance_m.toFixed(1) + ' m';
+  const dur = m.duration_s >= 60
+    ? Math.floor(m.duration_s / 60) + ' 分 ' + Math.round(m.duration_s % 60) + ' 秒'
+    : m.duration_s.toFixed(1) + ' 秒';
+  const stats = document.getElementById('genStats');
+  stats.style.display = 'block';
+  stats.innerHTML =
+    '<b>' + escapeHtml(name) + '</b><br>' +
+    '路程 ' + dist + ' · 时长 ' + dur + ' · ' + m.points + ' 点<br>' +
+    '均速 ' + m.avg_speed_mps.toFixed(2) + ' m/s · 步频 ' + m.cadence_hz.toFixed(2) + ' Hz · ' +
+    m.steps + ' 步<br>' +
+    '种子 ' + m.seed + ' · 出发 ' + escapeHtml(m.start_time.replace('T', ' ').replace('.000Z', ' UTC'));
+  status('已生成步行 GPX（' + m.points + ' 点，' + dist + '），可下载 .gpx');
+}
+
+function safeName(){
+  const n = document.getElementById('paramName').value.trim() || 'walk';
+  return n.replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
+}
+
+function gpxBasename(){
+  const stamp = new Date().toISOString().slice(0,16).replace(/[:T]/g, '');
+  return safeName() + '_' + stamp;
+}
+
+function downloadGpx(){
+  if (!lastGpx){ status('请先生成步行 GPX'); return; }
+  const blob = new Blob([lastGpx], {type: 'application/gpx+xml'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = gpxBasename() + '.gpx';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  status('已下载 GPX 文件');
+}
+
+function downloadMeta(){
+  if (!lastMeta){ status('请先生成步行 GPX'); return; }
+  const blob = new Blob([JSON.stringify(lastMeta, null, 2) + '\n'], {type: 'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = gpxBasename() + '.meta.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+  status('已下载 meta.json');
+}
+
+function copyGpx(){
+  if (!lastGpx){ status('请先生成步行 GPX'); return; }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(lastGpx).then(
+      function(){ status('GPX 已复制到剪贴板'); },
+      function(){ status('复制失败，请改用下载 .gpx'); }
+    );
+  } else {
+    status('当前浏览器不支持剪贴板写入，请改用下载 .gpx');
+  }
+}
+</script>
+</body>
+</html>
